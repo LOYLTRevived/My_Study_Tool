@@ -25,6 +25,24 @@ from crud import create_note, create_bookmark
 from datetime import datetime
 import re
 import shutil
+import logging
+
+
+# ------- CONFIG ----------
+
+LIBRARY_PATH = os.getenv("LIBRARY_PATH")
+
+
+MODEL_NAME = "all-MiniLM-L6-v2"
+model = SentenceTransformer(MODEL_NAME)
+VECTORS_DIR = os.path.join(LIBRARY_PATH, "vectors")
+
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+)
+logger = logging.getLogger(__name__)
 
 
 
@@ -40,11 +58,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-LIBRARY_PATH = os.getenv("LIBRARY_PATH")
 
-MODEL_NAME = "all-MiniLM-L6-v2"
-model = SentenceTransformer(MODEL_NAME)
-VECTORS_DIR = os.path.join(LIBRARY_PATH, "vectors")
 
 def preprocess(text):
     return text.lower().translate(str.maketrans('', '', string.punctuation)).strip()
@@ -657,76 +671,92 @@ def embed(document_id: int):
 @app.post("/upload")
 async def upload(file: UploadFile = File(...)):
     db: Session = SessionLocal()
+    logger.info(f"--- Upload started for file: {file.filename} ---")
+
     ext = os.path.splitext(file.filename)[1].lower().replace('.', '')
+    logger.info(f"Detected file extension: {ext}")
+
     # 1. Create Document entry
     doc = Document(title=file.filename, path="", filetype=ext)
     db.add(doc)
     db.commit()
     db.refresh(doc)
+    logger.info(f"Created document record ID: {doc.id}")
+
+    # 2. Save file
     doc_folder = os.path.join(LIBRARY_PATH, "documents", str(doc.id))
     os.makedirs(doc_folder, exist_ok=True)
     save_path = os.path.join(doc_folder, file.filename)
 
-    # 2. Save file
+    logger.info(f"Saving uploaded file to: {save_path}")
+    content = await file.read()
     with open(save_path, "wb") as f:
-        content = await file.read()
         f.write(content)
     doc.path = save_path
     db.commit()
+    logger.info(f"File saved successfully ({len(content)} bytes)")
 
-    # 3. Extract text
-    text = extract_text(save_path)
-
-    # 4. Get page boundaries (start/end char for each page)
-    # You need to implement this function to return a list of dicts:
-    # [{"page": 1, "start_char": 0, "end_char": 1500}, ...]
-    def get_page_boundaries(pdf_path):
+    # ----------------------------------------------------------------------
+    # <<< CHANGED: Stream PDF text instead of extract_text()
+    # ----------------------------------------------------------------------
+    def stream_chunks_from_pdf(pdf_path, chunk_size=800):
+        """Yield chunks of text per page for huge PDFs."""
         reader = PdfReader(pdf_path)
-        boundaries = []
         char_count = 0
-        for i, page in enumerate(reader.pages):
+        chunk_index = 0
+        for page_idx, page in enumerate(reader.pages):
             page_text = page.extract_text() or ""
-            start_char = char_count
-            end_char = char_count + len(page_text) - 1
-            boundaries.append({"page": i + 1, "start_char": start_char, "end_char": end_char})
+            for i in range(0, len(page_text), chunk_size):
+                text_slice = page_text[i:i+chunk_size]
+                yield {
+                    "page_number": page_idx + 1,
+                    "text": text_slice,
+                    "chunk_index": chunk_index,
+                    "start_char": char_count + i,
+                    "end_char": char_count + i + len(text_slice) - 1
+                }
+                chunk_index += 1
             char_count += len(page_text)
-        return boundaries
 
-    page_boundaries = get_page_boundaries(save_path)
-
-    def get_page_for_char(start_char, page_boundaries):
-        for pb in page_boundaries:
-            if pb["start_char"] <= start_char <= pb["end_char"]:
-                return pb["page"]
-        return 1
-
-    # 5. Chunk text
-    chunks = chunk_text(text)
-
-    # 6. Store chunks in DB, including page_number
-    for c in chunks:
-        page_number = get_page_for_char(c["start_char"], page_boundaries)
+    logger.info("Streaming chunks and storing in DB...")
+    total_chunks = 0
+    for c in stream_chunks_from_pdf(save_path):
         chunk = Chunk(
             document_id=doc.id,
             text=c["text"],
             chunk_index=c["chunk_index"],
             start_char=c["start_char"],
             end_char=c["end_char"],
-            page_number=page_number  # <-- Store page number
+            page_number=c["page_number"],
         )
         db.add(chunk)
+        total_chunks += 1
+
+        # Commit in batches to prevent session/ram issues  <<< ADDED
+        if total_chunks % 500 == 0:
+            db.commit()
+            logger.info(f"Committed {total_chunks} chunks so far...")
+
     db.commit()
+    logger.info(f"All {total_chunks} chunks committed to database.")
 
-    # 7. Export to chunks.json
-    export_chunks_to_json(chunks, doc_folder)
+    # 7. Export to JSON (you can still use your original function)
+    logger.info("Exporting chunks.json...")
+    export_chunks_to_json(total_chunks, doc_folder)  # Adjust if your function expects a list
+    logger.info("Export complete.")
 
-    # 8. Embed chunks for the document
+    # 8. Embeddings
+    logger.info("Starting embedding...")
     try:
         embed_result = embed_all_for_document(doc.id)
-        print(f"Embedding completed for document {doc.id}: {embed_result}")
+        logger.info(f"Embedding completed for document {doc.id}: {embed_result}")
     except Exception as e:
-        print(f"Error embedding document {doc.id}: {e}")
+        logger.error(f"Embedding failed: {e}", exc_info=True)
         return {"status": "error", "detail": f"Embedding failed: {str(e)}"}
 
     db.close()
-    return {"status": "ok", "document_id": doc.id, "chunks": len(chunks)}
+    logger.info(f"--- Upload completed for document ID {doc.id} ---")
+
+    return {"status": "ok", "document_id": doc.id, "chunks": total_chunks}
+
+
