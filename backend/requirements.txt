@@ -1,0 +1,15 @@
+fastapi
+uvicorn
+sqlalchemy
+faiss-cpu
+sentence-transformers
+pdfminer.six
+pypdf
+hnswlib
+python-multipart
+python-dotenv
+PyPdf2
+alembic
+opencv-python
+python-doctr
+ocrmypdf

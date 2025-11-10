@@ -1,0 +1,40 @@
+# Python
+
+**pycache**/
+*.pyc
+*.pyo
+*.pyd
+.venv/
+env/
+venv/
+*.sqlite
+*.db
+*.log
+
+# FastAPI / Alembic
+
+alembic/versions/*.pyc
+alembic/versions/**pycache**/
+
+# Node / Vite
+
+node_modules/
+dist/
+build/
+
+# Frontend
+
+*.local
+*.lock
+.DS_Store
+
+# OS
+
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# External Study Library (DO NOT TRACK USER DATA)
+
+MyStudyLibrary/
+*.pdf
