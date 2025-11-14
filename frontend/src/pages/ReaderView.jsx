@@ -40,10 +40,17 @@ export default function ReaderView({ openLinkModal }) {
   const [links, setLinks] = useState([]);
   const [documents, setDocuments] = useState({});
   const [hoveredBackBtn, setHoveredBackBtn] = useState(false);
+  const [hoveredHighlight2, setHoveredHighlight2] = useState(null);
+  const [pageInput, setPageInput] = useState(initialPage.toString());
   
   const backlinks = links.filter(
     link => link.target_type === "page" && link.target_id === pageNumber
   );
+
+  useEffect(() => {
+    navigate(`/reader/${docId}?page=${pageNumber}`, { replace: true });
+    setPageInput(pageNumber.toString());
+  }, [pageNumber, docId, navigate]);
 
   useEffect(() => {
     async function fetchDocuments() {
@@ -514,6 +521,66 @@ export default function ReaderView({ openLinkModal }) {
           ← Back to Library
         </button>
 
+        {/* New: Jump to page input */}
+        <div style={{ marginBottom: "1rem", display: "flex", alignItems: "center", gap: "8px" }}>
+          <label htmlFor="page-input" style={{ color: "#bbb" }}>Go to Page</label>
+          <input
+            id="page-input"
+            type="number"
+            min="1"
+            max={numPages}
+            value={pageInput}
+            onChange={(e) => setPageInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                const newPage = parseInt(pageInput, 10);
+                if (!isNaN(newPage) && newPage >= 1 && newPage <= numPages) {
+                  setPageNumber(newPage);
+                } else {
+                  // Optionally reset to current valid page if valid input on Enter
+                  setPageInput(pageNumber.toString());
+                }
+                e.currentTarget.blur();
+              }
+            }}
+            style={{
+              width: "60px",
+              padding: "4px 8px",
+              borderRadius: "4px",
+              border: "1px solid #444",
+              background: "#333",
+              color: "#fff",
+              textAlign: "center",
+            }}
+          />
+          <button
+            onClick={() => {
+              const newPage = parseInt(pageInput, 10);
+              if (!isNaN(newPage) && newPage >= 1 && newPage <= numPages) {
+                setPageNumber(newPage);
+              }
+            }}
+            style={{
+              background: "#2563eb",
+              color: "#fff",
+              border: "none",
+              borderRadius: "4px",
+              padding: "4px 8px",
+              cursor: "pointer",
+              fontWeight: 600,
+              boxShadow: hoveredHighlight2
+                ? "0 0 24px rgba(255,255,255,0.3)"
+                : "none",
+              transform: hoveredHighlight2 ? "scale(1)" : "scale(0.97)",
+              transition: "box-shadow 0.18s, transform 0.18s"
+            }}
+            onMouseEnter={() => setHoveredHighlight2(true)}
+            onMouseLeave={() => setHoveredHighlight2(false)}
+          >
+            Go
+          </button>
+        </div>
+
 
         {/* Sidebar content */}
         <HighlightModal
@@ -879,8 +946,8 @@ export default function ReaderView({ openLinkModal }) {
               justifyContent: "center",
               transition: "background 0.3s ease",
             }}
-            onMouseEnter={(e) => (e.target.style.background = "#444")}
-            onMouseLeave={(e) => (e.target.style.background = "#222")}
+            onMouseEnter={(e) => (e.target.style.background = "#22222277")}
+            onMouseLeave={(e) => (e.target.style.background = "#2222221a")}
           >
             ←
           </button>  
@@ -909,8 +976,8 @@ export default function ReaderView({ openLinkModal }) {
               justifyContent: "center",
               transition: "background 0.3s ease",
             }}
-            onMouseEnter={(e) => (e.target.style.background = "#444")}
-            onMouseLeave={(e) => (e.target.style.background = "#222")}
+            onMouseEnter={(e) => (e.target.style.background = "#22222277")}
+            onMouseLeave={(e) => (e.target.style.background = "#2222221a")}
           >
             →
           </button>
